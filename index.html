@@ -474,7 +474,7 @@ body.help-open { overflow: hidden; }
     </div>
     <h3>Finding songs</h3>
     <ul>
-      <li><b>Search box</b>: type a title, writer, publisher, tag, a "sounds like" artist, or a work number.</li>
+      <li><b>Search box</b>: type a title, writer, publisher, tag, an artist who cut it, a "sounds like" artist, or a work number.</li>
       <li><b>All / Tagged / Untagged</b>: handy for finding songs you have not tagged yet.</li>
       <li><b>Status</b>: show only Available, On hold, Cut or Released songs.</li>
       <li><b>Sort</b>: most income, title A–Z, or newest registered.</li>
@@ -511,6 +511,7 @@ body.help-open { overflow: hidden; }
     </div>
     <h3>What is in the panel</h3>
     <ul>
+      <li><b>Artist / cut by</b> (in Song details): who has recorded the song, separated by commas. Click <b>Save changes</b> after editing. A song’s income is not split between artists.</li>
       <li><b>Total income</b>: everything this song has earned across your imported statements. Click <b>Statements</b> inside the card to see which statements it came from.</li>
       <li><b>Song details</b>: status, your share of the song, BPM, key, alternate title, ISWC and a link to the demo.</li>
       <li><b>Tags</b>: the buttons that describe the song (more below).</li>
@@ -787,7 +788,7 @@ function filteredSongs() {
     if (!matchesTagSel(s)) return false;
     if (q) {
       const hay = [s.title, s.alt_title, s.iswc, s.song_key, s.vocal_gender, s.tempo_feel, s.demo_level, s.pov,
-        ...(s.sub_genres || []), ...(s.topics || []), ...(s.moods || []), ...(s.sounds_like || []),
+        ...(s.sub_genres || []), ...(s.topics || []), ...(s.moods || []), ...(s.sounds_like || []), ...(s.cut_by || []),
         ...(s.writers || []).map(w => w.name), ...(s.publishers || []).map(p => p.name),
         ...(workNos.get(s.id) || []).map(w => w.work_no)].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
@@ -818,7 +819,7 @@ function renderRows() {
     const share = s.your_share != null ? `your share ${Number(s.your_share)}%` : '';
     const tags = [...(s.sub_genres || []), ...(s.topics || []), ...(s.moods || [])];
     return `<button class="row${s.id === selectedId ? ' sel' : ''}" data-id="${s.id}">
-      <span style="min-width:0"><div class="t">${esc(s.title)}</div><div class="m">${esc(tags.length ? tags.join(' · ') : ([nums, share].filter(Boolean).join(' · ') || 'No work number yet'))}</div></span>
+      <span style="min-width:0"><div class="t">${esc(s.title)}</div><div class="m">${esc([s.cut_by?.length ? 'Cut by ' + s.cut_by.join(', ') : '', tags.length ? tags.join(' · ') : ([nums, share].filter(Boolean).join(' · ') || 'No work number yet')].filter(Boolean).join(' · '))}</div></span>
       <span class="c">${esc(s.status || '')}</span>
       <span class="c">${esc(s.vocal_gender || '—')}</span>
       <span class="c">${esc(s.tempo_feel || '—')}</span>
@@ -867,7 +868,7 @@ function newSong() {
   if (dirty && !confirm('You have unsaved changes. Discard them?')) return;
   showView('catalog');
   selectedId = null;
-  draft = { id: null, title: '', status: 'Available', writers: [], publishers: [], sub_genres: [], topics: [], moods: [], sounds_like: [], sync_ready: false, master_owned: false };
+  draft = { id: null, title: '', status: 'Available', writers: [], publishers: [], sub_genres: [], topics: [], moods: [], sounds_like: [], cut_by: [], sync_ready: false, master_owned: false };
   dirty = true;
   $$('.row').forEach(r => r.classList.remove('sel'));
   renderDetail();
@@ -910,6 +911,7 @@ function renderDetail() {
         <label class="field"><span>Alt title</span><input class="input" data-f="alt_title" value="${esc(d.alt_title || '')}"></label>
         <label class="field"><span>ISWC</span><input class="input" data-f="iswc" value="${esc(d.iswc || '')}"></label>
       </div>
+      <label class="field" style="margin-top:12px"><span>Artist / cut by (comma separated)</span><input class="input" data-f="cut_by" placeholder="Who has recorded it" value="${esc((d.cut_by || []).join(', '))}"></label>
       <label class="field" style="margin-top:12px"><span>Demo link</span><input class="input" data-f="demo_url" type="url" placeholder="Dropbox, Disco, Drive…" value="${esc(d.demo_url || '')}"></label>
     </div>
 
@@ -1008,7 +1010,7 @@ function readField(t) {
   const f = t.dataset.f; let v = t.value;
   if (f === 'bpm') v = v === '' ? null : parseInt(v, 10);
   else if (f === 'your_share') v = v === '' ? null : parseFloat(v);
-  else if (f === 'sounds_like') v = v.split(',').map(x => x.trim()).filter(Boolean);
+  else if (f === 'sounds_like' || f === 'cut_by') v = v.split(',').map(x => x.trim()).filter(Boolean);
   else if (v === '' && f !== 'status') v = null;
   draft[f] = v;
 }
@@ -1133,7 +1135,7 @@ async function saveDraft() {
     title: draft.title.trim(), alt_title: draft.alt_title || null, status: draft.status || 'Available',
     iswc: draft.iswc || null, bpm: draft.bpm ?? null, song_key: draft.song_key || null,
     vocal_gender: draft.vocal_gender || null, tempo_feel: draft.tempo_feel || null, demo_level: draft.demo_level || null, pov: draft.pov || null,
-    sub_genres: draft.sub_genres || [], topics: draft.topics || [], moods: draft.moods || [], sounds_like: draft.sounds_like || [],
+    sub_genres: draft.sub_genres || [], topics: draft.topics || [], moods: draft.moods || [], sounds_like: draft.sounds_like || [], cut_by: draft.cut_by || [],
     demo_url: draft.demo_url || null, sync_ready: !!draft.sync_ready, master_owned: !!draft.master_owned,
     writers: cleanParties(draft.writers), publishers: cleanParties(draft.publishers),
     your_share: draft.your_share ?? null, notes: draft.notes || null
