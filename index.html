@@ -106,6 +106,14 @@ h1 { margin: 0; font-size: 34px; font-weight: 800; font-stretch: 78%; letter-spa
 .active-tags .chip { min-height: 30px; font-size: 12px; }
 .cols { display: grid; grid-template-columns: minmax(0, 2.6fr) 0.9fr 0.8fr 0.9fr 1fr 1fr; gap: 14px; padding: 10px 28px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line-soft); }
 .cols .r, .row .r { text-align: right; }
+.cols button { all: unset; box-sizing: border-box; cursor: pointer; font: inherit; color: inherit; min-height: 24px; display: flex; align-items: center; gap: 4px; }
+.cols button.r { justify-content: flex-end; }
+.cols button:hover, .cols button[aria-sort] { color: var(--text); }
+.cols button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.cols button i { font-style: normal; font-size: 10px; color: var(--amber); }
+.cols button[aria-sort="ascending"] i::after { content: '▲'; }
+.cols button[aria-sort="descending"] i::after { content: '▼'; }
+#sortBy { display: none; }
 #rows { flex-grow: 1; min-height: 0; overflow-y: auto; }
 .row { display: grid; grid-template-columns: minmax(0, 2.6fr) 0.9fr 0.8fr 0.9fr 1fr 1fr; gap: 14px; align-items: center; width: 100%; min-height: 60px; padding: 10px 28px; border: 0; border-bottom: 1px solid var(--line-soft); background: transparent; text-align: left; cursor: pointer; color: var(--text); }
 .row:hover { background: #1A161F; }
@@ -230,6 +238,7 @@ h1 { margin: 0; font-size: 34px; font-weight: 800; font-stretch: 78%; letter-spa
   .savebar { margin: 8px -18px -40px; padding-left: 18px; padding-right: 18px; }
   .list-head { padding: 16px 14px 12px; }
   .cols { display: none; }
+  #sortBy { display: block; }
   .row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 14px; }
   .row .c { display: none; }
   .facts { grid-template-columns: 1fr 1fr; }
@@ -366,7 +375,7 @@ body.help-open { overflow: hidden; }
         <div id="tagPanel" class="tagpanel hidden" aria-label="Tag filters"></div>
         <div id="activeTags" class="active-tags hidden"></div>
       </div>
-      <div class="cols"><span>Title</span><span>Status</span><span>Vocal</span><span>Tempo</span><span class="r">Total income</span><span class="r">Master</span></div>
+      <div class="cols" id="cols"><button data-sort="title">Title<i></i></button><button data-sort="status">Status<i></i></button><button data-sort="vocal">Vocal<i></i></button><button data-sort="tempo">Tempo<i></i></button><button class="r" data-sort="income">Total income<i></i></button><button class="r" data-sort="master">Master<i></i></button></div>
       <div id="rows"></div>
     </div>
     <aside id="detail" aria-label="Song details">
@@ -704,7 +713,19 @@ async function loadAll() {
    ===================================================================== */
 $('#search').addEventListener('input', renderRows);
 $('#statusFilter').addEventListener('change', renderRows);
-$('#sortBy').addEventListener('change', renderRows);
+// Sorting: click a column header (phones use the drop-down, since the header is hidden there).
+let sortKey = 'income', sortDir = 'desc';
+const SORT_DEFAULT_DIR = { income: 'desc', master: 'desc', newest: 'desc' };
+const SORT_DROPDOWN = { income: ['income', 'desc'], master: ['master', 'desc'], title: ['title', 'asc'], newest: ['newest', 'desc'] };
+$('#sortBy').addEventListener('change', () => { [sortKey, sortDir] = SORT_DROPDOWN[$('#sortBy').value]; renderRows(); });
+$('#cols').addEventListener('click', e => {
+  const b = e.target.closest('button[data-sort]'); if (!b) return;
+  const k = b.dataset.sort;
+  if (sortKey === k) sortDir = sortDir === 'asc' ? 'desc' : 'asc'; else { sortKey = k; sortDir = SORT_DEFAULT_DIR[k] || 'asc'; }
+  const m = Object.entries(SORT_DROPDOWN).find(([, [kk, dd]]) => kk === sortKey && dd === sortDir);
+  if (m) $('#sortBy').value = m[0];
+  renderRows();
+});
 $$('[data-tagf]').forEach(b => b.addEventListener('click', () => {
   tagFilter = b.dataset.tagf;
   $$('[data-tagf]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
@@ -796,17 +817,23 @@ function filteredSongs() {
     }
     return true;
   });
-  const sort = $('#sortBy').value;
-  const inc = id => incomeBySong.get(id)?.total || 0;
-  const mst = id => incomeBySong.get(id)?.master || 0;
-  if (sort === 'master') list.sort((a, b) => mst(b.id) - mst(a.id) || a.title.localeCompare(b.title));
-  else if (sort === 'income') list.sort((a, b) => inc(b.id) - inc(a.id) || a.title.localeCompare(b.title));
-  else if (sort === 'newest') list.sort((a, b) => String(b.registered_on || b.created_at).localeCompare(String(a.registered_on || a.created_at)));
-  else list.sort((a, b) => a.title.localeCompare(b.title));
+  const dir = sortDir === 'asc' ? 1 : -1;
+  const inc = id => incomeBySong.get(id)?.total || 0, mst = id => incomeBySong.get(id)?.master || 0;
+  const byTitle = (a, b) => a.title.localeCompare(b.title);
+  const text = f => (a, b) => String(a[f] || '').localeCompare(String(b[f] || '')) * dir || byTitle(a, b);
+  const sorters = {
+    income: (a, b) => (inc(a.id) - inc(b.id)) * dir || byTitle(a, b),
+    master: (a, b) => (mst(a.id) - mst(b.id)) * dir || byTitle(a, b),
+    title: (a, b) => byTitle(a, b) * dir,
+    status: text('status'), vocal: text('vocal_gender'), tempo: text('tempo_feel'),
+    newest: (a, b) => String(a.registered_on || a.created_at).localeCompare(String(b.registered_on || b.created_at)) * dir || byTitle(a, b)
+  };
+  list.sort(sorters[sortKey] || sorters.income);
   return list;
 }
 
 function renderRows() {
+  $$('#cols button').forEach(b => { if (b.dataset.sort === sortKey) b.setAttribute('aria-sort', sortDir === 'asc' ? 'ascending' : 'descending'); else b.removeAttribute('aria-sort'); });
   const list = filteredSongs();
   const tagged = songs.filter(isTagged).length;
   $('#catSummary').textContent = `${songs.length} songs, ${tagged} tagged. Showing ${list.length}.`;
