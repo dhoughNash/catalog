@@ -104,10 +104,10 @@ h1 { margin: 0; font-size: 34px; font-weight: 800; font-stretch: 78%; letter-spa
 .tagpanel .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0 8px; border-top: 1px solid var(--line-soft); }
 .active-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
 .active-tags .chip { min-height: 30px; font-size: 12px; }
-.cols { display: grid; grid-template-columns: minmax(0, 2.6fr) 0.9fr 0.8fr 0.9fr 1fr; gap: 14px; padding: 10px 28px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line-soft); }
+.cols { display: grid; grid-template-columns: minmax(0, 2.6fr) 0.9fr 0.8fr 0.9fr 1fr 1fr; gap: 14px; padding: 10px 28px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line-soft); }
 .cols .r, .row .r { text-align: right; }
 #rows { flex-grow: 1; min-height: 0; overflow-y: auto; }
-.row { display: grid; grid-template-columns: minmax(0, 2.6fr) 0.9fr 0.8fr 0.9fr 1fr; gap: 14px; align-items: center; width: 100%; min-height: 60px; padding: 10px 28px; border: 0; border-bottom: 1px solid var(--line-soft); background: transparent; text-align: left; cursor: pointer; color: var(--text); }
+.row { display: grid; grid-template-columns: minmax(0, 2.6fr) 0.9fr 0.8fr 0.9fr 1fr 1fr; gap: 14px; align-items: center; width: 100%; min-height: 60px; padding: 10px 28px; border: 0; border-bottom: 1px solid var(--line-soft); background: transparent; text-align: left; cursor: pointer; color: var(--text); }
 .row:hover { background: #1A161F; }
 .row.sel { background: var(--raised); }
 .row .t { font-size: 15px; font-weight: 700; font-stretch: 88%; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -358,6 +358,7 @@ body.help-open { overflow: hidden; }
           <button class="btn" id="tagPanelBtn" aria-expanded="false" aria-controls="tagPanel">Filter by tags<span class="count mono" id="tagSelCount"></span></button>
           <select class="input" id="sortBy" aria-label="Sort">
             <option value="income">Most income</option>
+            <option value="master">Most master income</option>
             <option value="title">Title A–Z</option>
             <option value="newest">Newest registered</option>
           </select>
@@ -365,7 +366,7 @@ body.help-open { overflow: hidden; }
         <div id="tagPanel" class="tagpanel hidden" aria-label="Tag filters"></div>
         <div id="activeTags" class="active-tags hidden"></div>
       </div>
-      <div class="cols"><span>Title</span><span>Status</span><span>Vocal</span><span>Tempo</span><span class="r">Total income</span></div>
+      <div class="cols"><span>Title</span><span>Status</span><span>Vocal</span><span>Tempo</span><span class="r">Total income</span><span class="r">Master</span></div>
       <div id="rows"></div>
     </div>
     <aside id="detail" aria-label="Song details">
@@ -378,11 +379,11 @@ body.help-open { overflow: hidden; }
     <div class="page-inner">
       <div>
         <h1>Import statement</h1>
-        <div class="sub">Add a SESAC royalty statement CSV or a Me Gusta Music statement PDF. Each song’s total income updates once you confirm.</div>
+        <div class="sub">Add a SESAC royalty statement CSV, a Me Gusta Music statement PDF, or a DistroKid earnings report CSV. Each song’s income updates once you confirm. DistroKid money is master income and shows in its own Master column.</div>
       </div>
       <label class="drop" id="drop">
         <strong>Choose a statement file</strong>
-        <span class="hint">SESAC statement CSV or Me Gusta statement PDF. You can also drag the file here.</span>
+        <span class="hint">SESAC statement CSV, Me Gusta statement PDF or DistroKid earnings CSV. You can also drag the file here.</span>
         <input type="file" id="stmtFile" accept=".csv,.pdf,text/csv,application/pdf" class="hidden">
       </label>
       <div id="importResult"></div>
@@ -465,7 +466,7 @@ body.help-open { overflow: hidden; }
     </ul>
 
     <h2 id="h-catalog">The Catalog</h2>
-    <p>Each row is one song, showing its title, status, vocal, tempo and the total income it has earned. The small grey line under the title shows its tags, or its work numbers if it has no tags yet. The <b>Lifetime income</b> button at the top right adds up everything the catalog has earned. The amount is hidden until you press the button; press it again to hide it.</p>
+    <p>Each row is one song, showing its title, status, vocal, tempo, the total income it has earned from your PRO and admin statements, and its Master income from DistroKid (recording earnings, kept separate). The small grey line under the title shows its tags, or its work numbers if it has no tags yet. The <b>Lifetime income</b> button at the top right adds up everything the catalog has earned. The amount is hidden until you press the button; press it again to hide it.</p>
     <div class="shot">
       <div class="mock-row head"><span>Title</span><span class="c">Status</span><span class="c">Vocal</span><span class="c">Tempo</span><span class="r">Total income</span></div>
       <div class="mock-row sel"><span><div class="t">Example Song One</div><div class="m">Country Pop · Love · Hopeful</div></span><span class="c">Available</span><span class="c">Male</span><span class="c">Mid-tempo</span><span class="r">$1,250.00</span></div>
@@ -598,7 +599,7 @@ const vaultDb = () => sb.schema('song_vault');
    ===================================================================== */
 let user = null;
 let songs = [];                 // song_like_this.songs rows
-let incomeBySong = new Map();   // song_id -> {total, last}
+let incomeBySong = new Map();   // song_id -> {total (writer + publisher), master, last}
 let workNos = new Map();        // song_id -> [{pro, work_no, society_status}]
 let workIndex = new Map();      // 'SESAC:123' -> song_id
 let tagOpts = {};               // category -> [values]
@@ -679,12 +680,12 @@ function showLoadError(e) {
 async function loadAll() {
   const [s, inc, ids, opts] = await Promise.all([
     fetchAll(() => db().from('songs').select('*').order('title')),
-    fetchAll(() => db().from('song_income').select('song_id,total_income,last_paid_period')),
+    fetchAll(() => db().from('song_income').select('song_id,total_income,master_income,last_paid_period')),
     fetchAll(() => db().from('song_pro_ids').select('song_id,pro,work_no,society_status')),
     fetchAll(() => db().from('tag_options').select('category,value,sort_order').order('sort_order'))
   ]);
   songs = s;
-  incomeBySong = new Map(inc.map(r => [r.song_id, { total: Number(r.total_income) || 0, last: r.last_paid_period }]));
+  incomeBySong = new Map(inc.map(r => [r.song_id, { total: Number(r.total_income) || 0, master: Number(r.master_income) || 0, last: r.last_paid_period }]));
   workNos = new Map(); workIndex = new Map();
   ids.forEach(r => {
     if (!workNos.has(r.song_id)) workNos.set(r.song_id, []);
@@ -797,7 +798,9 @@ function filteredSongs() {
   });
   const sort = $('#sortBy').value;
   const inc = id => incomeBySong.get(id)?.total || 0;
-  if (sort === 'income') list.sort((a, b) => inc(b.id) - inc(a.id) || a.title.localeCompare(b.title));
+  const mst = id => incomeBySong.get(id)?.master || 0;
+  if (sort === 'master') list.sort((a, b) => mst(b.id) - mst(a.id) || a.title.localeCompare(b.title));
+  else if (sort === 'income') list.sort((a, b) => inc(b.id) - inc(a.id) || a.title.localeCompare(b.title));
   else if (sort === 'newest') list.sort((a, b) => String(b.registered_on || b.created_at).localeCompare(String(a.registered_on || a.created_at)));
   else list.sort((a, b) => a.title.localeCompare(b.title));
   return list;
@@ -815,6 +818,7 @@ function renderRows() {
   // Render in one pass; 600+ rows is fine for the browser.
   $('#rows').innerHTML = list.map(s => {
     const inc = incomeBySong.get(s.id)?.total || 0;
+    const mas = incomeBySong.get(s.id)?.master || 0;
     const nums = (workNos.get(s.id) || []).map(w => w.pro + ' ' + w.work_no).join(', ');
     const share = s.your_share != null ? `your share ${Number(s.your_share)}%` : '';
     const tags = [...(s.sub_genres || []), ...(s.topics || []), ...(s.moods || [])];
@@ -824,6 +828,7 @@ function renderRows() {
       <span class="c">${esc(s.vocal_gender || '—')}</span>
       <span class="c">${esc(s.tempo_feel || '—')}</span>
       <span class="r money${inc ? '' : ' zero'}">${inc ? money(inc) : '$0.00'}</span>
+      <span class="r money c${mas ? '' : ' zero'}">${mas ? money(mas) : '$0.00'}</span>
     </button>`;
   }).join('');
 }
@@ -895,6 +900,7 @@ function renderDetail() {
     <div class="card">
       <h3>Total income <span class="aside">${inc?.last ? 'Last paid ' + esc(inc.last) : 'No statements yet'}</span></h3>
       <div class="big-money">${money(inc?.total || 0)}</div>
+      ${inc?.master ? `<div class="hint" style="margin-top:4px">Master (recording) income: <b>${money(inc.master)}</b>, kept separate from the total above.</div>` : ''}
       <button class="stmt-toggle" id="d-income-toggle" aria-expanded="${incomeOpen}" aria-controls="d-income" hidden>
         <span id="d-income-label">Statements</span><span class="chev" aria-hidden="true"></span>
       </button>
@@ -1227,7 +1233,10 @@ async function readStatement(file) {
   out.innerHTML = '<div class="hint">Reading the statement…</div>';
   try {
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') stmt = await readMeGustaPdf(file);
-    else stmt = readSesacCsv(await file.text(), file.name);
+    else {
+      const text = await file.text();
+      stmt = /ISRC/.test(text.slice(0, 600)) && /Earnings \(USD\)|work_no_isrc/.test(text.slice(0, 600)) ? readDistroKidCsv(text, file.name) : readSesacCsv(text, file.name);
+    }
   } catch (e) {
     stmt = null;
     out.innerHTML = `<div class="banner bad">${esc(e.message || String(e))}</div>`;
@@ -1243,7 +1252,7 @@ function readSesacCsv(text, fileName) {
   const rows = parseCSV(text);
   const first = (rows[0] || []).join(',');
   if (!/SESAC/i.test(first) || !/Royalty Statement/i.test(first)) {
-    throw new Error('This file isn’t a statement the app can read. Use a SESAC royalty statement CSV (first line starts “SESAC … Royalty Statement”) or a Me Gusta statement PDF.');
+    throw new Error('This file isn’t a statement the app can read. Use a SESAC royalty statement CSV (first line starts “SESAC … Royalty Statement”) a Me Gusta statement PDF, or a DistroKid earnings report CSV.');
   }
   const headerLine = (label) => { const r = rows.slice(0, 8).find(r => r.join(',').toLowerCase().startsWith(label.toLowerCase())); return r ? r.join(',').split(':').slice(1).join(':').trim() : ''; };
   const pr = first.match(/(\d{4})\s*\/\s*(\d+)/) || [];
@@ -1277,6 +1286,42 @@ function readSesacCsv(text, fileName) {
     income_type: 'Writer', createMissing: true,
     rangeLabel: '', rangeText: distPeriod,
     parts: [{ affiliate: headerLine('Affiliate No'), label: headerLine('Affiliate Name'), works: list, lines, total: list.reduce((a, w) => a + w.amount, 0), include: true }]
+  };
+}
+
+/* ---------- DistroKid report CSV (master / recording income) ---------- */
+// Reads DistroKid's detailed earnings report (the results.csv inside the download), or the
+// per-song totals file made from it. Everything is imported as Master income, one total per song.
+function readDistroKidCsv(text, fileName) {
+  const rows = parseCSV(text).filter(r => r.some(c => String(c).trim()));
+  const H = (rows[0] || []).map(h => String(h).trim());
+  const raw = H.includes('Earnings (USD)');
+  const c = n => H.indexOf(n);
+  const cTitle = raw ? c('Title') : c('title_on_statement'), cIsrc = raw ? c('ISRC') : c('work_no_isrc'),
+        cAmt = raw ? c('Earnings (USD)') : c('amount'), cMonth = raw ? c('Sale Month') : c('first_sale_month'),
+        cMonthEnd = raw ? c('Sale Month') : c('last_sale_month'), cArtist = raw ? c('Artist') : c('artist_cut_by');
+  if ([cTitle, cIsrc, cAmt].some(i => i < 0)) throw new Error('This looks like a DistroKid file, but the Title, ISRC and Earnings columns weren’t found.');
+  const works = new Map(); let lines = 0, lo = '9999-99', hi = '0000-00';
+  for (const r of rows.slice(1)) {
+    const amt = parseFloat(r[cAmt]); if (!isFinite(amt)) continue;
+    const title = (r[cTitle] || '').trim(), isrc = (r[cIsrc] || '').trim();
+    const key = isrc || 'T' + norm(title) + '|' + norm(r[cArtist] || '');
+    const w = works.get(key) || { work_no: isrc || ('T' + norm(title)), title, amount: 0, artists: new Set() };
+    w.amount += amt; if (r[cArtist]) String(r[cArtist]).split(' / ').forEach(a => w.artists.add(a.trim()));
+    works.set(key, w); lines++;
+    if (cMonth >= 0 && r[cMonth]) lo = lo < r[cMonth] ? lo : r[cMonth];
+    if (cMonthEnd >= 0 && r[cMonthEnd]) hi = hi > r[cMonthEnd] ? hi : r[cMonthEnd];
+  }
+  if (!works.size) throw new Error('No earnings found in this DistroKid file.');
+  const list = [...works.values()];
+  const ok = /^\d{4}-\d{2}$/.test(lo) && /^\d{4}-\d{2}$/.test(hi);
+  const startIso = ok ? lo + '-01' : null, endIso = ok ? new Date(Date.UTC(+hi.slice(0, 4), +hi.slice(5), 0)).toISOString().slice(0, 10) : null;
+  return {
+    file: fileName, pro: 'DistroKid', kind: 'report',
+    period: ok ? `${lo} to ${hi} (report)` : '(report)',
+    period_start: startIso, period_end: endIso, distribution_date: null,
+    income_type: 'Master', createMissing: false, fixedType: true,
+    parts: [{ affiliate: '', label: 'DistroKid', works: list, lines, total: list.reduce((a, w) => a + w.amount, 0), include: true }]
   };
 }
 
@@ -1393,7 +1438,7 @@ function renderStatement() {
   const works = inc.flatMap(p => p.works);
   const total = inc.reduce((a, p) => a + p.total, 0);
   const matched = works.filter(w => w.song_id).length, unmatched = works.length - matched, amb = works.filter(w => w.ambiguous).length;
-  const acctLine = s.parts.length === 1 ? `${s.pro === 'SESAC' ? 'Affiliate' : 'Account'} ${esc(s.parts[0].affiliate)}` : `${s.parts.length} accounts`;
+  const acctLine = s.pro === 'DistroKid' ? 'Distributor report' : s.parts.length === 1 ? `${s.pro === 'SESAC' ? 'Affiliate' : 'Account'} ${esc(s.parts[0].affiliate)}` : `${s.parts.length} accounts`;
   const multi = s.parts.length > 1;
   $('#importResult').innerHTML = `
     <div class="facts">
@@ -1404,6 +1449,7 @@ function renderStatement() {
         <div class="seg" role="group" aria-label="Income type">
           <button data-itype="Writer" aria-pressed="${s.income_type === 'Writer'}">Writer</button>
           <button data-itype="Publisher" aria-pressed="${s.income_type === 'Publisher'}">Publisher</button>
+          <button data-itype="Master" aria-pressed="${s.income_type === 'Master'}">Master</button>
         </div></div>
     </div>
     ${s.rangeLabel && s.period && s.rangeLabel !== s.period ? `<div class="banner info">The header numbers this statement ${esc(s.period)}, but its distribution period (${esc(s.rangeText)}) falls in ${esc(s.rangeLabel)}. Change the period above if that’s the one you want.</div>` : ''}
@@ -1413,11 +1459,11 @@ function renderStatement() {
       ${p.duplicateOf ? `<div class="banner warn">Account ${esc(p.affiliate)} (${esc(p.label)}) repeats lines that are also in account ${esc(p.duplicateOf)}, amount for amount. It’s left out so that income isn’t counted twice. Ask your admin what this account is before including it.</div>` : ''}
       ${multi && !p.already ? `<label class="checkline"><input type="checkbox" data-part="${i}" ${p.include ? 'checked' : ''}> Import account ${esc(p.affiliate)}, ${esc(p.label)}: ${money(p.total)} from ${p.works.length} songs${p.stated != null && Math.abs(p.stated - p.total) > 0.02 ? ` <span class="pill warn">statement says ${money(p.stated)}</span>` : ''}</label>` : ''}
     `).join('')}
-    ${works.length ? `<div class="banner info">${matched} of ${works.length} songs matched${s.pro === 'SESAC' ? ' by SESAC song number' : ''}.${amb ? ` ${amb} matched a title that appears more than once in your catalog; the version published by this account was used.` : ''}${unmatched ? ` ${unmatched} aren’t in your catalog yet.` : ''}</div>` : ''}
+    ${works.length ? `<div class="banner info">${matched} of ${works.length} songs matched${s.pro === 'SESAC' ? ' by SESAC song number' : ''}${s.pro === 'DistroKid' ? ' by ISRC or title' : ''}.${amb ? ` ${amb} matched a title that appears more than once in your catalog; the version published by this account was used.` : ''}${unmatched ? ` ${unmatched} aren’t in your catalog yet.` : ''}</div>` : ''}
     ${unmatched ? `<label class="checkline"><input type="checkbox" id="createMissing" ${s.createMissing ? 'checked' : ''}> Add the ${unmatched} unmatched songs to the catalog</label>` : ''}
     ${works.length ? `<div class="table">
-      <div class="tr"><span>Song</span><span class="hide-m">${s.pro === 'SESAC' ? 'SESAC #' : 'Account'}</span><span class="hide-m">Match</span><span class="r">This statement</span></div>
-      ${works.slice().sort((a, b) => b.amount - a.amount).slice(0, 25).map(w => `<div class="tr"><span style="font-weight:700">${esc(w.title)}</span><span class="hide-m mono">${esc(s.pro === 'SESAC' ? w.work_no : inc.find(p => p.works.includes(w)).affiliate)}</span><span class="hide-m">${w.song_id ? (w.ambiguous ? '<span class="pill warn">In catalog, title repeats</span>' : 'In catalog') : '<span class="pill warn">New</span>'}</span><span class="r">${money(w.amount)}</span></div>`).join('')}
+      <div class="tr"><span>Song</span><span class="hide-m">${s.pro === 'SESAC' ? 'SESAC #' : (s.pro === 'DistroKid' ? 'ISRC' : 'Account')}</span><span class="hide-m">Match</span><span class="r">This statement</span></div>
+      ${works.slice().sort((a, b) => b.amount - a.amount).slice(0, 25).map(w => `<div class="tr"><span style="font-weight:700">${esc(w.title)}</span><span class="hide-m mono">${esc(s.pro === 'SESAC' || s.pro === 'DistroKid' ? w.work_no : inc.find(p => p.works.includes(w)).affiliate)}</span><span class="hide-m">${w.song_id ? (w.ambiguous ? '<span class="pill warn">In catalog, title repeats</span>' : 'In catalog') : '<span class="pill warn">New</span>'}</span><span class="r">${money(w.amount)}</span></div>`).join('')}
       ${works.length > 25 ? `<div class="tr"><span class="hint">And ${works.length - 25} more songs</span><span class="hide-m"></span><span class="hide-m"></span><span></span></div>` : ''}
     </div>` : '<div class="empty">Nothing left to import from this file.</div>'}
     <div style="display:flex;gap:10px;justify-content:flex-end">
@@ -1599,7 +1645,7 @@ $('#vaultList').addEventListener('click', async e => {
    STATEMENTS LIST — every imported statement, with delete and rename
    ===================================================================== */
 let stRows = [], stKind = 'all';
-const stKindOf = r => /\(monthly\)/i.test(r.period) ? 'monthly' : 'quarterly';
+const stKindOf = r => /\(monthly\)/i.test(r.period) ? 'monthly' : (/\(quarterly\)/i.test(r.period) ? 'quarterly' : 'other');
 $('#stImportBtn').addEventListener('click', () => showView('import'));
 $$('[data-stk]').forEach(b => b.addEventListener('click', () => {
   stKind = b.dataset.stk;
