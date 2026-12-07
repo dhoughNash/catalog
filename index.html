@@ -311,7 +311,11 @@ body.help-open { overflow: hidden; }
     <label class="field"><span>Password</span><input class="input" type="password" id="authPassword" autocomplete="current-password"></label>
     <button class="btn primary" id="authBtn">Sign in</button>
     <div class="err" id="authErr"></div>
-    <div class="hint">Use the same account as Song Vault and Pitch Log.</div>
+    <div class="hint" id="authNotice" style="display:none"></div>
+    <div class="hint" id="authLinks" style="display:flex;justify-content:space-between;gap:10px">
+      <a href="#" id="authForgot">Forgot password?</a><a href="#" id="authToggle">Create a free account</a>
+    </div>
+    <div class="hint" id="authHint">Free. Use the same account as Song Vault and Pitch Log.</div>
   </div>
 </div>
 
@@ -660,32 +664,70 @@ async function fetchAll(build) {
 /* =====================================================================
    AUTH
    ===================================================================== */
-$('#authBtn').addEventListener('click', signIn);
-$('#authPassword').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); });
-async function signIn() {
-  const email = $('#authEmail').value.trim(), password = $('#authPassword').value;
-  $('#authErr').textContent = '';
-  if (!email || !password) { $('#authErr').textContent = 'Enter your email and password.'; return; }
-  $('#authBtn').disabled = true; $('#authBtn').textContent = 'Signing in…';
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  $('#authBtn').disabled = false; $('#authBtn').textContent = 'Sign in';
-  if (error) { $('#authErr').textContent = error.message; return; }
-  start(data.session);
+let authMode = 'signin'; // 'signin' | 'signup' | 'reset' | 'recovery'
+function setAuthMode(m) {
+  authMode = m;
+  const pw = (m !== 'reset');
+  $('#authEmail').closest('.field').style.display = (m === 'recovery') ? 'none' : '';
+  $('#authPassword').closest('.field').style.display = pw ? '' : 'none';
+  $('#authPassword').placeholder = (m === 'signup' || m === 'recovery') ? 'At least 8 characters' : '';
+  $('#authPassword').autocomplete = (m === 'signup' || m === 'recovery') ? 'new-password' : 'current-password';
+  $('#authBtn').textContent = { signin: 'Sign in', signup: 'Create free account', reset: 'Send reset link', recovery: 'Save new password' }[m];
+  $('#authToggle').textContent = (m === 'signin') ? 'Create a free account' : 'Back to sign in';
+  $('#authForgot').style.display = (m === 'signin') ? '' : 'none';
+  $('#authLinks').style.display = (m === 'recovery') ? 'none' : 'flex';
+  $('#authErr').textContent = ''; $('#authNotice').style.display = 'none';
 }
+$('#authToggle').addEventListener('click', e => { e.preventDefault(); setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); });
+$('#authForgot').addEventListener('click', e => { e.preventDefault(); setAuthMode('reset'); });
+$('#authBtn').addEventListener('click', submitAuth);
+$('#authPassword').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+$('#authEmail').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+async function submitAuth() {
+  const email = $('#authEmail').value.trim(), password = $('#authPassword').value;
+  $('#authErr').textContent = ''; $('#authNotice').style.display = 'none';
+  if (authMode !== 'recovery' && !email) { $('#authErr').textContent = 'Enter your email.'; return; }
+  if (authMode !== 'reset' && !password) { $('#authErr').textContent = 'Enter your password.'; return; }
+  if ((authMode === 'signup' || authMode === 'recovery') && password.length < 8) { $('#authErr').textContent = 'Use a password of at least 8 characters.'; return; }
+  const btn = $('#authBtn'), label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Working…';
+  let res;
+  try {
+    if (authMode === 'signin') res = await sb.auth.signInWithPassword({ email, password });
+    else if (authMode === 'signup') res = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } });
+    else if (authMode === 'reset') res = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+    else res = await sb.auth.updateUser({ password });
+  } catch (e) { res = { error: e }; }
+  btn.disabled = false; btn.textContent = label;
+  if (res.error) { $('#authErr').textContent = res.error.message; return; }
+  const note = (t) => { const n = $('#authNotice'); n.textContent = t; n.style.display = ''; };
+  if (authMode === 'signin') start(res.data.session);
+  else if (authMode === 'signup') {
+    if (res.data?.user?.identities?.length === 0) $('#authErr').textContent = 'That email already has an account. Try signing in.';
+    else if (!res.data.session) note('Check your email and click the confirmation link, then sign in.');
+  }
+  else if (authMode === 'reset') note('If that email has an account, a reset link is on its way.');
+  else { recovering = false; setAuthMode('signin'); start((await sb.auth.getSession()).data.session); }
+}
+let recovering = false;
 $('#signOutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
 let started = false;
 async function start(session) {
   if (started || !session) return; started = true;
   user = session.user;
+  try { await sb.rpc('catalog_join'); } catch (_) {}
   { const em = user?.email || ''; $('#acctEmail').textContent = em || 'your account'; $('#acctBtn').textContent = (em[0] || 'A').toUpperCase(); }
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
   try { await loadAll(); } catch (e) { showLoadError(e); return; }
   renderCatalog();
   checkVault();
 }
-sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && session) start(session); });
-(async () => { const { data: { session } } = await sb.auth.getSession(); if (session) start(session); })();
+sb.auth.onAuthStateChange((ev, session) => {
+  if (ev === 'PASSWORD_RECOVERY') { recovering = true; setAuthMode('recovery'); return; }
+  if (ev === 'SIGNED_IN' && session && !recovering && !/type=recovery/.test(location.hash)) start(session);
+});
+(async () => { const { data: { session } } = await sb.auth.getSession(); if (session && !recovering && !/type=recovery/.test(location.hash)) start(session); })();
 
 function showLoadError(e) {
   const msg = e?.message || String(e);
