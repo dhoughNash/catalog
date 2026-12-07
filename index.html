@@ -309,13 +309,16 @@ body.help-open { overflow: hidden; }
     <div class="brand">BACK.CAT</div>
     <label class="field"><span>Email</span><input class="input" type="email" id="authEmail" autocomplete="username"></label>
     <label class="field"><span>Password</span><input class="input" type="password" id="authPassword" autocomplete="current-password"></label>
+    <label class="hint" id="authTerms" style="display:none;gap:8px;align-items:flex-start;text-align:left;cursor:pointer"><input type="checkbox" id="authTermsBox" style="margin-top:2px"><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
+    <div id="authCaptcha" style="margin:10px 0"></div>
     <button class="btn primary" id="authBtn">Sign in</button>
     <div class="err" id="authErr"></div>
     <div class="hint" id="authNotice" style="display:none"></div>
+    <button class="btn" id="authResend" style="display:none;margin-top:8px">Resend email</button>
     <div class="hint" id="authLinks" style="display:flex;justify-content:space-between;gap:10px">
       <a href="#" id="authForgot">Forgot password?</a><a href="#" id="authToggle">Create a free account</a>
     </div>
-    <div class="hint" id="authHint">Free. Use the same account as Song Vault and Pitch Log.</div>
+    <div class="hint" id="authHint">Free. Use the same account as Song Vault and Pitch Log. <a href="terms.html" target="_blank" rel="noopener">Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></div>
   </div>
 </div>
 
@@ -342,6 +345,8 @@ body.help-open { overflow: hidden; }
             <div class="who"><div class="k">Signed in as</div><div class="v" id="acctEmail"></div></div>
             <button role="menuitem" id="menuStatements">View Statements</button>
             <button role="menuitem" id="helpBtn" aria-haspopup="dialog">Help &amp; how-to guide</button>
+            <button role="menuitem" id="exportBtn">Export my data</button>
+            <button role="menuitem" class="danger" id="deleteDataBtn">Delete my data</button>
             <div class="sep"></div>
             <button role="menuitem" class="danger" id="signOutBtn">Sign out</button>
           </div>
@@ -664,7 +669,23 @@ async function fetchAll(build) {
 /* =====================================================================
    AUTH
    ===================================================================== */
+const TERMS_VERSION = '2026-12-06';
+// Cloudflare Turnstile site key. Leave empty until bot protection is turned on in Supabase (Authentication > Attack Protection).
+const TURNSTILE_SITE_KEY = '';
+const authRedirect = () => location.origin + location.pathname;
 let authMode = 'signin'; // 'signin' | 'signup' | 'reset' | 'recovery'
+let capToken = '', capId = null, resendTimer = null;
+function renderCaptcha() {
+  if (!TURNSTILE_SITE_KEY) return;
+  const mount = () => {
+    if (capId !== null) { try { window.turnstile.remove(capId); } catch (_) {} capId = null; }
+    capToken = '';
+    if (authMode === 'recovery') return;
+    capId = window.turnstile.render('#authCaptcha', { sitekey: TURNSTILE_SITE_KEY, callback: t => { capToken = t; }, 'expired-callback': () => { capToken = ''; } });
+  };
+  if (window.turnstile) mount();
+  else { const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = mount; document.head.appendChild(s); }
+}
 function setAuthMode(m) {
   authMode = m;
   const pw = (m !== 'reset');
@@ -673,43 +694,82 @@ function setAuthMode(m) {
   $('#authPassword').placeholder = (m === 'signup' || m === 'recovery') ? 'At least 8 characters' : '';
   $('#authPassword').autocomplete = (m === 'signup' || m === 'recovery') ? 'new-password' : 'current-password';
   $('#authBtn').textContent = { signin: 'Sign in', signup: 'Create free account', reset: 'Send reset link', recovery: 'Save new password' }[m];
+  $('#authBtn').style.display = '';
   $('#authToggle').textContent = (m === 'signin') ? 'Create a free account' : 'Back to sign in';
   $('#authForgot').style.display = (m === 'signin') ? '' : 'none';
   $('#authLinks').style.display = (m === 'recovery') ? 'none' : 'flex';
+  $('#authTerms').style.display = (m === 'signup') ? 'flex' : 'none';
+  $('#authResend').style.display = 'none';
   $('#authErr').textContent = ''; $('#authNotice').style.display = 'none';
+  renderCaptcha();
 }
 $('#authToggle').addEventListener('click', e => { e.preventDefault(); setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); });
 $('#authForgot').addEventListener('click', e => { e.preventDefault(); setAuthMode('reset'); });
 $('#authBtn').addEventListener('click', submitAuth);
 $('#authPassword').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
 $('#authEmail').addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+function startResendCooldown() {
+  const btn = $('#authResend'); let left = 30;
+  btn.style.display = ''; btn.disabled = true; clearInterval(resendTimer);
+  const tick = () => { if (left <= 0) { clearInterval(resendTimer); btn.disabled = false; btn.textContent = 'Resend email'; } else { btn.textContent = 'Resend email (' + left + 's)'; left--; } };
+  tick(); resendTimer = setInterval(tick, 1000);
+}
+$('#authResend').addEventListener('click', async () => {
+  const email = $('#authEmail').value.trim(); if (!email) return;
+  startResendCooldown();
+  const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: authRedirect() } });
+  if (error) $('#authErr').textContent = error.message;
+});
 async function submitAuth() {
   const email = $('#authEmail').value.trim(), password = $('#authPassword').value;
   $('#authErr').textContent = ''; $('#authNotice').style.display = 'none';
   if (authMode !== 'recovery' && !email) { $('#authErr').textContent = 'Enter your email.'; return; }
   if (authMode !== 'reset' && !password) { $('#authErr').textContent = 'Enter your password.'; return; }
   if ((authMode === 'signup' || authMode === 'recovery') && password.length < 8) { $('#authErr').textContent = 'Use a password of at least 8 characters.'; return; }
+  if (authMode === 'signup' && !$('#authTermsBox').checked) { $('#authErr').textContent = 'Please accept the Terms and Privacy Policy to create an account.'; return; }
+  if (TURNSTILE_SITE_KEY && authMode !== 'recovery' && !capToken) { $('#authErr').textContent = 'Please complete the check above.'; return; }
+  const captchaToken = TURNSTILE_SITE_KEY ? capToken : undefined;
   const btn = $('#authBtn'), label = btn.textContent;
   btn.disabled = true; btn.textContent = 'Working…';
   let res;
   try {
-    if (authMode === 'signin') res = await sb.auth.signInWithPassword({ email, password });
-    else if (authMode === 'signup') res = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } });
-    else if (authMode === 'reset') res = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+    if (authMode === 'signin') res = await sb.auth.signInWithPassword({ email, password, options: { captchaToken } });
+    else if (authMode === 'signup') res = await sb.auth.signUp({ email, password, options: { emailRedirectTo: authRedirect(), captchaToken, data: { terms_accepted_at: new Date().toISOString(), terms_version: TERMS_VERSION } } });
+    else if (authMode === 'reset') res = await sb.auth.resetPasswordForEmail(email, { redirectTo: authRedirect(), captchaToken });
     else res = await sb.auth.updateUser({ password });
   } catch (e) { res = { error: e }; }
   btn.disabled = false; btn.textContent = label;
+  if (TURNSTILE_SITE_KEY && authMode !== 'recovery') renderCaptcha();
   if (res.error) { $('#authErr').textContent = res.error.message; return; }
   const note = (t) => { const n = $('#authNotice'); n.textContent = t; n.style.display = ''; };
   if (authMode === 'signin') start(res.data.session);
   else if (authMode === 'signup') {
-    if (res.data?.user?.identities?.length === 0) $('#authErr').textContent = 'That email already has an account. Try signing in.';
-    else if (!res.data.session) note('Check your email and click the confirmation link, then sign in.');
+    if (res.data?.user?.identities?.length === 0) { setAuthMode('signin'); $('#authErr').textContent = 'That email already has an account. Sign in below.'; }
+    else if (!res.data.session) {
+      note('Check your inbox. We sent a confirmation link to ' + email + '. If you don’t see it, check your spam folder, then sign in.');
+      btn.style.display = 'none'; $('#authTerms').style.display = 'none'; startResendCooldown();
+    }
   }
   else if (authMode === 'reset') note('If that email has an account, a reset link is on its way.');
   else { recovering = false; setAuthMode('signin'); start((await sb.auth.getSession()).data.session); }
 }
 let recovering = false;
+$('#exportBtn').addEventListener('click', async () => {
+  const { data, error } = await sb.rpc('catalog_export_my_data');
+  if (error) { alert('Export failed: ' + error.message); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  a.download = 'back-cat-export-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+$('#deleteDataBtn').addEventListener('click', async () => {
+  const ans = prompt('This permanently deletes all your Back.Cat data (songs, tags, royalty statements). It cannot be undone.\n\nTip: use Export my data first.\n\nType DELETE to confirm.');
+  if (ans !== 'DELETE') return;
+  const { error } = await sb.rpc('catalog_delete_my_data');
+  if (error) { alert('Could not delete: ' + error.message); return; }
+  await sb.auth.signOut(); location.reload();
+});
 $('#signOutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
 let started = false;
