@@ -671,7 +671,7 @@ async function fetchAll(build) {
    ===================================================================== */
 const TERMS_VERSION = '2026-12-06';
 // Cloudflare Turnstile site key. Leave empty until bot protection is turned on in Supabase (Authentication > Attack Protection).
-const TURNSTILE_SITE_KEY = '';
+const TURNSTILE_SITE_KEY = '0x4AAAAAAGjxdoHSLCOKo71s';
 const authRedirect = () => location.origin + location.pathname;
 let authMode = 'signin'; // 'signin' | 'signup' | 'reset' | 'recovery'
 let capToken = '', capId = null, resendTimer = null;
