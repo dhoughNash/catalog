@@ -727,8 +727,7 @@ async function submitAuth() {
   if (authMode !== 'reset' && !password) { $('#authErr').textContent = 'Enter your password.'; return; }
   if ((authMode === 'signup' || authMode === 'recovery') && password.length < 8) { $('#authErr').textContent = 'Use a password of at least 8 characters.'; return; }
   if (authMode === 'signup' && !$('#authTermsBox').checked) { $('#authErr').textContent = 'Please accept the Terms and Privacy Policy to create an account.'; return; }
-  if (TURNSTILE_SITE_KEY && authMode !== 'recovery' && !capToken) { $('#authErr').textContent = 'Please complete the check above.'; return; }
-  const captchaToken = TURNSTILE_SITE_KEY ? capToken : undefined;
+  const captchaToken = (TURNSTILE_SITE_KEY && capToken) ? capToken : undefined;
   const btn = $('#authBtn'), label = btn.textContent;
   btn.disabled = true; btn.textContent = 'Working…';
   let res;
@@ -754,6 +753,7 @@ async function submitAuth() {
   else { recovering = false; setAuthMode('signin'); start((await sb.auth.getSession()).data.session); }
 }
 let recovering = false;
+setAuthMode('signin');
 $('#exportBtn').addEventListener('click', async () => {
   const { data, error } = await sb.rpc('catalog_export_my_data');
   if (error) { alert('Export failed: ' + error.message); return; }
